@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Permanent+Marker&family=Courier+Prime:wght@400;700&family=Oswald:wght@600&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;background:#120d09;font-family:'Courier Prime',monospace;color:#2b2118}
-#viewport{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab;background:radial-gradient(ellipse at 50% 40%,#3a2a1c 0%,#1b130d 70%,#0c0805 100%)}
+#viewport{position:fixed;inset:0;top:0;left:0;right:0;bottom:0;overflow:hidden;touch-action:none;cursor:grab;background:radial-gradient(ellipse at 50% 40%,#3a2a1c 0%,#1b130d 70%,#0c0805 100%)}
 #viewport.drag{cursor:grabbing}
 #world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 #cork{position:absolute;left:-3900px;top:-3150px;width:7800px;height:6150px;border-radius:14px;
@@ -83,7 +83,14 @@ svg#labels{position:absolute;left:-3900px;top:-3150px;width:7800px;height:6150px
 #panel .op{background:#ffe86b;padding:10px;font-size:14px}
 #foot{position:fixed;left:16px;bottom:70px;z-index:19;font-size:12px;color:#d8c7a3;text-shadow:0 1px 2px #000;max-width:340px;pointer-events:none}
 #hint{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:19;color:#f3e6c8;background:rgba(0,0,0,.55);padding:6px 12px;border-radius:20px;font-size:13px;transition:opacity 1s}
+/* touch devices: no giant blurred shadows, SVG filters or CSS-gradient textures on the board layers (keeps iOS Safari's memory use low) */
+@media (pointer:coarse),(max-width:700px),(max-height:500px){
+#cork{background-image:url(img/cork.jpg);background-size:128px 128px;background-position:0 0;box-shadow:none;border-radius:0;outline:20px solid #4a2f1a}
+.str{filter:none;transition:none}.slab,.slabbg{transition:none}
+.polaroid .ph{filter:none}
+}
 @media (max-width:700px),(max-height:500px){
+#panel{visibility:hidden;transition:transform .3s,visibility 0s .3s}#panel.open{visibility:visible;transition:transform .3s,visibility 0s}
 #title{left:calc(12px + env(safe-area-inset-left));top:calc(8px + env(safe-area-inset-top));right:104px}
 #title h1{font-size:19px;line-height:1.15}#title .sub{font-size:11px;line-height:1.25}
 #foot{display:none}
@@ -107,6 +114,8 @@ svg#labels{position:absolute;left:-3900px;top:-3150px;width:7800px;height:6150px
 #panel{left:auto;width:min(420px,58vw);top:0;max-height:none;height:100%;transform:translateX(105%);border-radius:0;padding-top:0}
 #panel.open{transform:none}
 }
+@media (max-width:700px){#hint{white-space:normal;max-width:calc(100vw - 24px);text-align:center;line-height:1.25}}
+@media (max-width:360px){#title h1{font-size:16px}#title .sub{display:none}#title{right:92px}#nav{gap:4px}#nav button{font-size:12px;padding:0 6px}#tools button{padding:0 8px}}
 </style></head><body>
 <div id="viewport"><div id="world"><div id="cork"></div><svg id="strings" viewBox="-3900 -3150 7800 6150"></svg><svg id="labels" viewBox="-3900 -3150 7800 6150"></svg></div></div>
 <div id="title"><h1>WHO’S BEHIND PERFECT?</h1><div class="sub">The team, the $70M seed, the money’s other bets, and its lawsuits</div></div>
@@ -169,12 +178,12 @@ function placeLabels(){
   if(!LABELS.length||!LABELS[0].t.getBBox().width) return;
   for(const L of LABELS){ const bb=L.t.getBBox(); L.w=bb.width+12; L.h=bb.height+6; L.dx=(bb.x-6)-parseFloat(L.t.getAttribute('x')); L.dy=(bb.y-3)-(parseFloat(L.t.getAttribute('y'))-6); }
   const items=DATA.nodes.map(itemBox);
-  const segs=[]; for(const E of EDGEPTS){ for(let i=0;i<24;i++){ segs.push({owner:E.L,a:bez(E.P,i/24),b:bez(E.P,(i+1)/24)}); } }
+  const segs=[]; for(const E of EDGEPTS){ for(let i=0;i<24;i++){ const a=bez(E.P,i/24),b=bez(E.P,(i+1)/24); segs.push({owner:E.L,a,b,x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)}); } }
   function segHitsRect(s,r){ for(let k=0;k<=8;k++){const x=s.a.x+(s.b.x-s.a.x)*k/8, y=s.a.y+(s.b.y-s.a.y)*k/8; if(x>r.x0&&x<r.x1&&y>r.y0&&y<r.y1) return true;} return false; }
   function cost(L,cx,cy,placed){ const r=labelRect(L,cx,cy); let c=0;
     for(const it of items){ const o=ovArea(r,it,6); if(o>0) c+=1000+o; }
     for(const q of placed){ const o=ovArea(r,q.rect,8); if(o>0) c+=1000+o; }
-    let cross=false; for(const s of segs){ if(s.owner===L) continue; if(segHitsRect(s,r)){cross=true;break;} } if(cross) c+=30;
+    let cross=false; for(const s of segs){ if(s.owner===L||s.x1<r.x0||s.x0>r.x1||s.y1<r.y0||s.y0>r.y1) continue; if(segHitsRect(s,r)){cross=true;break;} } if(cross) c+=30;
     return c; }
   function candidates(L){ const out=[];
     for(let t=0.1;t<=0.9001;t+=0.025){ const p=bez(L.P,t), d=bezD(L.P,t); const len=Math.hypot(d.x,d.y)||1; const nx=-d.y/len, ny=d.x/len;
@@ -214,7 +223,7 @@ function setLevel(l){level=l;const show=Math.min(l,5);
  DATA.nodes.forEach(n=>n.el.classList.toggle('hid',n.level>show));
  document.querySelectorAll('svg [data-l]').forEach(e=>e.style.opacity=(+e.dataset.l>show)?0:1);
  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',+b.dataset.l===l));
- flyTo(fitBox(...boxFor(l)));if(l===5&&PHONE.matches){hint.textContent='Tap a case file for details · pinch out to see all';hint.style.opacity=1;clearTimeout(window.__ht);window.__ht=setTimeout(()=>hint.style.opacity=0,4000);} history.replaceState(null,'','#level'+l);}
+ flyTo(fitBox(...boxFor(l)));if(l===5&&PHONE.matches){hint.textContent='Tap a case file for details · pinch to zoom';hint.style.opacity=1;clearTimeout(window.__ht);window.__ht=setTimeout(()=>hint.style.opacity=0,4000);} history.replaceState(null,'','#level'+l);}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>setLevel(+b.dataset.l));
 function zoomAt(f,cx,cy){const ns=Math.max(.08,Math.min(3,s*f));tx=cx-(cx-tx)*ns/s;ty=cy-(cy-ty)*ns/s;s=ns;apply();}
 document.getElementById('zin').onclick=()=>zoomAt(1.35,innerWidth/2,innerHeight/2);
@@ -223,7 +232,7 @@ vp.addEventListener('wheel',e=>{e.preventDefault();cancelAnimationFrame(anim);zo
 const pts=new Map();let last=null,pinch=null,downAt=null;
 vp.addEventListener('pointerdown',e=>{pts.set(e.pointerId,{x:e.clientX,y:e.clientY});cancelAnimationFrame(anim);moved=false;downAt={x:e.clientX,y:e.clientY};if(pts.size===1){last={x:e.clientX,y:e.clientY};vp.classList.add('drag');}});
 addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(downAt&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)>6){if(!moved)vp.setPointerCapture?.(e.pointerId);moved=true;}
+ if(downAt&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)>6){if(!moved&&vp.setPointerCapture)try{vp.setPointerCapture(e.pointerId)}catch(_){};moved=true;}
  if(pts.size===2){const [a,b]=[...pts.values()];const d=Math.hypot(a.x-b.x,a.y-b.y),c={x:(a.x+b.x)/2,y:(a.y+b.y)/2};if(pinch){zoomAt(d/pinch.d,c.x,c.y);tx+=c.x-pinch.c.x;ty+=c.y-pinch.c.y;apply();}pinch={d,c};}
  else if(last&&moved){tx+=e.clientX-last.x;ty+=e.clientY-last.y;last={x:e.clientX,y:e.clientY};apply();} else if(last){last={x:e.clientX,y:e.clientY};}});
 function up(e){pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(pts.size===0){last=null;vp.classList.remove('drag');setTimeout(()=>moved=false,0);}else{const p=[...pts.values()][0];last={x:p.x,y:p.y};}}
@@ -258,6 +267,6 @@ vp.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 {let sy=null;panel.addEventListener('touchstart',e=>{sy=(panel.scrollTop<=0)?e.touches[0].clientY:null;},{passive:true});
  panel.addEventListener('touchmove',e=>{if(sy===null)return;const dy=e.touches[0].clientY-sy;if(dy>0&&panel.scrollTop<=0&&PHONE.matches&&innerHeight>=innerWidth){panel.style.transition='none';panel.style.transform='translateY('+dy+'px)';}},{passive:true});
  panel.addEventListener('touchend',e=>{if(sy===null)return;const dy=e.changedTouches[0].clientY-sy;panel.style.transition='';panel.style.transform='';if(dy>80&&PHONE.matches&&innerHeight>=innerWidth)panel.classList.remove('open');sy=null;});}
-const m=location.hash.match(/level(\d)/); s=.2; tx=innerWidth/2; ty=innerHeight/2; apply(); placeLabels(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>placeLabels());
+const m=location.hash.match(/level(\d)/); s=.2; tx=innerWidth/2; ty=innerHeight/2; apply(); setTimeout(placeLabels,30); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>setTimeout(placeLabels,60));
 setTimeout(()=>setLevel(m?+m[1]:1),150);
 </script></body></html>
